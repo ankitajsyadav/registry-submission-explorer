@@ -53,8 +53,6 @@ header[data-testid="stHeader"] {background: transparent;}
 .topbar-icon {width:46px; height:46px; border-radius:10px; background:#1b2a55;
               display:flex; align-items:center; justify-content:center;}
 .topbar-title h1 {color:#fff; font-size:1.55rem; font-weight:700; margin:0; padding:0;}
-.badge {background:#6d5dfc; color:#fff; font-size:.8rem; font-weight:600;
-        padding:3px 12px; border-radius:999px; margin-left:10px; vertical-align:middle;}
 .topbar-sub {color:#b8c1dc; font-size:.92rem; margin-top:2px;}
 .st-key-topbar [data-testid="stPopoverButton"] {background:#fff; color:#0f1b3d; border:none; font-weight:600;}
 
@@ -183,7 +181,7 @@ def top_bar() -> None:
          stroke-linecap="round" stroke-linejoin="round"><polyline points="2 12 6 12 9 4 15 20 18 12 22 12"/></svg>
   </div>
   <div>
-    <h1>Registry Submission Quality Explorer <span class="badge">Interview Prototype</span></h1>
+    <h1>Registry Submission Quality Explorer</h1>
     <div class="topbar-sub">Anesthesia registry data · Submission validation · Measure troubleshooting</div>
   </div>
 </div>""", unsafe_allow_html=True)
@@ -499,9 +497,100 @@ def page_investigate() -> None:
         record_detail(first["practice_id"], first["case_id"], res)
 
 
+# --------------------------------------------------------------------------- page 3
+def chart_layout(fig: go.Figure, height: int, **kw) -> go.Figure:
+    fig.update_layout(height=height, margin=dict(l=0, r=10, t=30, b=10), plot_bgcolor="white",
+                      paper_bgcolor="white", font=dict(color="#344054", size=13), hoverlabel=dict(bgcolor="white"),
+                      legend=dict(orientation="h", y=1.12, x=0, traceorder="normal"), **kw)
+    fig.update_xaxes(gridcolor="#e7e7e7", zeroline=False)
+    fig.update_yaxes(gridcolor="#e7e7e7", zeroline=False)
+    return fig
+
+
+def results_table(practices: pd.DataFrame) -> None:
+    table = pd.DataFrame({
+        "Practice": practices["practice_id"],
+        "Result": practices["shown"].map({True: "Shown", False: "Hidden"}),
+        "Rate": [f"{r:.1%}" if s else "–" for r, s in zip(practices["rate"], practices["shown"])],
+        "Met / Included": [f"{m} / {i}" for m, i in zip(practices["met"], practices["included"])],
+        "Reason hidden": practices["cause"].replace("", "–"),
+    })
+    style = {"Shown": "background-color:#e7f6ea;color:#0a6b1a", "Hidden": "background-color:#fde8e8;color:#a61b1b"}
+    st.dataframe(table.style.map(lambda v: style.get(v, ""), subset=["Result"]), hide_index=True, width="stretch")
+
+
+def monthly_status_chart(cases: pd.DataFrame) -> None:
+    """Cases per month, colored by measure status. A sudden color change = a system change."""
+    dated = cases.assign(month=pd.to_datetime(cases["date_of_service"], format="%Y-%m-%d", errors="coerce")
+                         .dt.to_period("M")).dropna(subset=["month"])
+    if dated.empty:
+        st.info("No valid dates to chart.")
+        return
+    counts = (dated.groupby(["month", "measure_status"]).size().unstack(fill_value=0)
+              .reindex(columns=V.STATUS_ORDER, fill_value=0).sort_index())
+    months = [m.strftime("%b") for m in counts.index]
+    fig = go.Figure()
+    for status in V.STATUS_ORDER:
+        fig.add_bar(x=months, y=counts[status], name=STATUS_LABELS[status],
+                    marker=dict(color=STATUS_COLORS[status], line=dict(color="white", width=1)),
+                    hovertemplate="%{x}<br>" + STATUS_LABELS[status] + ": %{y} cases<extra></extra>")
+    fig.update_yaxes(title="Cases")
+    chart_layout(fig, 300, barmode="stack")
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+    missing_no_date = len(cases) - len(dated)
+    if missing_no_date:
+        st.caption(f"{missing_no_date} case(s) without a valid date are not shown in this chart.")
+
+
 def page_measure() -> None:
-    require_validated()
-    st.info("Coming in a later step: why each practice's measure is shown or missing.", icon="🚧")
+    res = require_validated()
+    practices = res["practices"]
+    st.caption(f"A measure is shown only when a practice has at least {V.MIN_CASES} included cases. "
+               "Uses the full year (the Period filter doesn't apply).")
+
+    # 1. Every practice at a glance
+    with st.container(key="card_results_table"):
+        st.markdown("<div class='card-title'>Measure Results by Practice</div>", unsafe_allow_html=True)
+        st.caption(f"{int(practices['shown'].sum())} of {len(practices)} practices have their measure shown.")
+        results_table(practices)
+
+    # 2. One practice in detail
+    practice_id = pick_example_practice(res)
+    result = practices.set_index("practice_id").loc[practice_id]
+    cases = res["cases"][res["cases"]["practice_id"] == practice_id]
+    issues = D.issue_summary(cases, res["findings"][res["findings"]["practice_id"] == practice_id])
+    st.write("")
+    with st.container(key="card_practice_detail"):
+        st.markdown(f"<div class='card-title' style='font-size:1.3rem'>"
+                    f"{escape(practice_label(practice_id))}</div>", unsafe_allow_html=True)
+        if st.session_state.f_practice == ALL_PRACTICES:
+            st.caption("Showing the practice that most needs attention. Pick another in the Practice filter.")
+        if result["shown"]:
+            st.success(f"**Measure shown: {result['rate']:.1%}** ({result['met']} of {result['included']} cases met)",
+                       icon="✅")
+        else:
+            st.error(f"**Measure hidden: {result['cause'].lower()}**", icon="⛔")
+
+        potential = int(result["included"]) + int(result["missing_data"]) + int(result["excluded"])
+        simple_tiles([
+            (f"{result['included']}", "Included now", "#0a8a1f" if result["shown"] else "#c4302b", "#f8fafc", "#e4e7ef"),
+            (f"up to {potential}", "Included if data problems were fixed", "#3b5bdb", "#eef4ff", "#c7d7fe"),
+            (f"{V.MIN_CASES}", "Minimum needed", "#101828", "#f8fafc", "#e4e7ef"),
+        ])
+        st.write("")
+
+        left, right = st.columns([1.2, 1], gap="large")
+        with left:
+            st.markdown("**Cases by month**")
+            monthly_status_chart(cases)
+        with right:
+            st.markdown("**Problems affecting this practice**")
+            if issues.empty:
+                st.success("No validation problems.", icon="✅")
+            else:
+                st.dataframe(issues.rename(columns={
+                    "issue": "Problem", "records": "Records", "not_counted": "Left out of measure"})[
+                    ["Problem", "Records", "Left out of measure"]], hide_index=True, width="stretch")
 
 
 # --------------------------------------------------------------------------- navigation
