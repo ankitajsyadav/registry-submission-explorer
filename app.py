@@ -6,6 +6,7 @@ This file only DISPLAYS results. All rules and measure logic live in validation.
 """
 from __future__ import annotations
 
+import re
 from html import escape
 from pathlib import Path
 
@@ -73,9 +74,14 @@ header[data-testid="stHeader"] {background: transparent;}
 /* Numbered investigation steps */
 .step {display:flex; gap:14px; padding:10px 12px; border-radius:10px; margin-bottom:6px;}
 .step.active {background:#eef2ff;}
-.step-num {width:28px; height:28px; border-radius:50%; background:#c7cdf9; color:#fff; font-weight:700;
+.step-num {width:28px; height:28px; border-radius:50%; background:#4f46e5; color:#fff; font-weight:700;
            display:flex; align-items:center; justify-content:center; flex-shrink:0;}
-.step.active .step-num, .step-num.done {background:#4f46e5;}
+.step-text ul {margin:2px 0 0 0; padding-left:18px;}
+.step-text li {margin:3px 0;}
+.next-steps {padding-left:20px; color:#344054;} .next-steps li {margin:8px 0;} .next-steps b {color:#101828;}
+.step-text b, .callout b {color:#101828;}
+.callout {background:#eef2ff; border-left:4px solid #4f46e5; border-radius:8px; padding:14px 16px;
+          color:#344054; font-size:1rem; line-height:1.6;}
 .step-title {font-weight:700; color:#101828;}
 .step-text {color:#344054; font-size:.95rem;}
 </style>
@@ -243,13 +249,20 @@ def pick_example_practice(res: dict) -> str:
     return counts.index[0] if len(counts) else p["practice_id"].iloc[0]
 
 
-def steps_html(steps: list[tuple[str, str]], active: int = 1) -> str:
+def rich(text: str) -> str:
+    """Escape text for HTML, then turn **number** into bold."""
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escape(text))
+
+
+def steps_html(steps: list[tuple[str, str | list[str]]], active: int = 1) -> str:
+    """Numbered steps. A step's text can be one line or a list of short bullet points."""
     html = ""
     for i, (title, text) in enumerate(steps):
+        body = (rich(text) if isinstance(text, str)
+                else "<ul>" + "".join(f"<li>{rich(t)}</li>" for t in text) + "</ul>")
         cls = "step active" if i == active else "step"
-        num_cls = "step-num done" if i < active else "step-num"
-        html += (f"<div class='{cls}'><div class='{num_cls}'>{i + 1}</div><div>"
-                 f"<div class='step-title'>{escape(title)}</div><div class='step-text'>{escape(text)}</div></div></div>")
+        html += (f"<div class='{cls}'><div class='step-num'>{i + 1}</div><div>"
+                 f"<div class='step-title'>{escape(title)}</div><div class='step-text'>{body}</div></div></div>")
     return html
 
 
@@ -342,23 +355,17 @@ def page_overview() -> None:
         t1, t2, t3 = st.tabs([":material/search: Example Investigation", ":material/lightbulb: Key Takeaway",
                               ":material/arrow_forward: Next Steps"])
         with t1:
-            st.markdown(f"<div class='card-title'>Investigation: {escape(practice_label(practice_id))}</div>",
+            st.markdown(f"<div class='card-title'>{escape(practice_label(practice_id))}</div>",
                         unsafe_allow_html=True)
-            st.markdown(steps_html([("Participant issue", f"“{d['ticket']}”"),
-                                    ("Investigation findings", d["finding"]),
+            st.markdown(steps_html([("Participant issue", f"\u201c{d['ticket']}\u201d"),
+                                    ("What we found", d["points"]),
                                     ("Recommended action", d["action"])]), unsafe_allow_html=True)
         with t2:
-            st.markdown(f"**{escape(d['takeaway'])}**")
-            if not d["issues"].empty:
-                st.markdown("Which problems actually affect the measure?")
-                st.dataframe(d["issues"].rename(columns={
-                    "issue": "Problem", "severity": "Severity", "records": "Records",
-                    "not_counted": "Left out of measure"})[["Problem", "Severity", "Records", "Left out of measure"]],
-                    hide_index=True, width="stretch")
+            st.markdown(f"<div class='callout'>{rich(d['takeaway'])}</div>", unsafe_allow_html=True)
         with t3:
-            st.markdown("\n".join(f"{i}. {escape(s)}" for i, s in enumerate(d["next_steps"], 1)))
-        st.caption("Generated from the data: every number, date and recommendation is calculated from the "
-                   "selected submission (full year).")
+            st.markdown("<ol class='next-steps'>" + "".join(f"<li>{rich(s)}</li>" for s in d["next_steps"])
+                        + "</ol>", unsafe_allow_html=True)
+        st.caption("Auto-generated from the data.")
 
     with right, st.container(key="card_affected"):
         st.markdown(f"<div class='card-title'>Affected Records (Sample) – {escape(practice_id)}</div>",

@@ -48,84 +48,77 @@ def diagnose(practice_id: str, cases_all: pd.DataFrame, findings_all: pd.DataFra
     findings = findings_all[findings_all["practice_id"] == practice_id]
     issues = issue_summary(cases, findings)
 
-    total, included, met = len(cases), int(result["included"]), int(result["met"])
+    included, met = int(result["included"]), int(result["met"])
     left_out = int(result["missing_data"]) + int(result["excluded"])
     shown, cause, minimum = bool(result["shown"]), result["cause"], V.MIN_CASES
     rate = f"{result['rate']:.1%}" if included else "–"
     affecting = issues[issues["not_counted"] > 0].sort_values("not_counted", ascending=False)
 
+    # Text uses **double stars** around the important numbers; the dashboard shows them in bold.
+
     # 1. What the practice would typically report
     if not shown:
-        ticket = "Our Demo Measure isn't showing on our dashboard."
+        ticket = "Our Demo Measure isn't showing."
     elif left_out:
-        ticket = "Some of our cases seem to be missing from the Demo Measure."
+        ticket = "Some of our cases are missing from the measure."
     elif not issues.empty:
-        ticket = "We got validation warnings on our file. Do they affect our measure?"
+        ticket = "Do these warnings affect our measure?"
     else:
-        ticket = "Can you confirm our submission looks OK?"
+        ticket = "Is our submission OK?"
 
-    # 2. What the data shows
+    # 2. What the data shows: a few short bullet points
+    points = []
     if shown:
-        finding = f"The measure is shown: {rate} ({met} of {included} included cases). "
+        points.append(f"Measure shown: **{rate}** ({met} of {included} cases met)")
     else:
-        finding = f"The measure is hidden: only {included} cases can be included and the minimum is {minimum}. "
-    if issues.empty:
-        finding += "There are no validation findings."
-    else:
+        points.append(f"Only **{included}** cases count (minimum **{minimum}**)")
+    for _, row in issues.head(2).iterrows():
+        effect = f"**{row['not_counted']}** left out" if row["not_counted"] else "no effect on measure"
+        points.append(f"**{row['records']}** records: {row['issue']} ({effect})")
+    if not issues.empty:
         top = issues.iloc[0]
-        finding += (f"{len(findings)} findings on {findings['row_id'].nunique()} records; the most common is "
-                    f"“{top['issue']}” ({top['records']} records, ")
-        finding += (f"{top['not_counted']} of them left out of the measure)." if top["not_counted"]
-                    else "none of them affect the measure).")
         onset = sudden_start(cases, findings.loc[findings["rule_id"] == top["rule_id"], "row_id"])
         if onset is not None:
-            finding += (f" It starts suddenly on {onset:%d %b %Y} and affects almost every case after that "
-                        "date, which points to an export or mapping change rather than random omissions.")
+            points.append(f"Started suddenly on **{onset:%d %b %Y}** → likely an export change")
     if cause == "Low volume":
-        finding += (f" The practice has {total} records in total, of which {included} are eligible, "
-                    f"so it needs {minimum - included} more eligible cases.")
+        points.append(f"Data is fine, just **{minimum - included}** eligible cases short")
+    if issues.empty and cause != "Low volume":
+        points.append("No validation problems")
 
     # 3. Recommended action
     if cause == "Low volume" and affecting.empty:
-        action = (f"No data fix needed. Explain the minimum-case rule: the measure appears once the practice "
-                  f"has {minimum} eligible cases.")
+        action = f"No fix needed. Explain the **{minimum}**-case minimum to the practice."
     elif not affecting.empty:
         first = affecting.iloc[0]
-        action = (f"{V.RULE_ACTIONS[first['rule_id']]} That would let up to {first['not_counted']} more "
-                  "cases be counted.")
+        action = f"{V.RULE_ACTIONS[first['rule_id']].rstrip('.')} → up to **{first['not_counted']}** more cases count."
     elif not issues.empty:
         action = V.RULE_ACTIONS[issues.iloc[0]["rule_id"]]
     else:
-        action = "No action needed. Let the practice know the submission passed all checks."
+        action = "No action needed."
 
     # Key takeaway (includes a what-if calculated from the data)
     if not shown and cause != "Low volume":
-        takeaway = (f"{left_out} of {total} cases are not counted because of data problems, not because the "
-                    "care step was missed. Missing data is not the same as “not met”.")
-        if included + left_out >= minimum:
-            takeaway += (f" Fixing them could lift the practice from {included} to up to {included + left_out} "
-                         f"included cases, above the minimum of {minimum}.")
+        takeaway = (f"**{left_out}** cases aren't counted because of missing data, not because care was missed. "
+                    f"Fixing them: **{included} → {included + left_out}** cases.")
     elif cause == "Low volume":
-        takeaway = (f"Not every missing measure is a data problem. This practice has {included} eligible "
-                    f"cases, {minimum - included} short of the minimum of {minimum}.")
+        takeaway = (f"Not a data problem: **{included}** eligible cases, "
+                    f"**{minimum - included}** short of the minimum.")
     elif left_out:
-        takeaway = (f"The measure is shown ({rate}), but {left_out} cases are left out because of data "
-                    "problems. Fixing them would make the result more complete.")
+        takeaway = f"Measure shown, but **{left_out}** cases are left out. Fixing them makes it more complete."
     elif not issues.empty:
-        takeaway = (f"The measure is shown ({rate}) and none of the {len(findings)} findings change it. "
-                    "They are data-quality warnings to clean up, not measure problems.")
+        takeaway = f"Measure shown. The **{len(findings)}** warnings don't change it."
     else:
-        takeaway = f"Clean submission: all {included} eligible cases are counted ({rate})."
+        takeaway = f"Clean: all **{included}** eligible cases are counted."
 
     # Next steps: one per problem found, biggest first
-    next_steps = [f"{row['issue']} ({row['records']} records): {V.RULE_ACTIONS[row['rule_id']]}"
+    next_steps = [f"{row['issue']} (**{row['records']}**): {V.RULE_ACTIONS[row['rule_id']]}"
                   for _, row in issues.iterrows()]
     if cause == "Low volume":
-        next_steps.append("Confirm with the practice that all of their eligible cases were submitted.")
+        next_steps.append("Confirm all eligible cases were submitted.")
     if not issues.empty:
-        next_steps.append("When the corrected file arrives, upload it and click Run Validation to confirm the fix.")
+        next_steps.append("Upload the corrected file → Run Validation.")
     if not next_steps:
-        next_steps.append("Let the practice know the submission passed all checks.")
+        next_steps.append("Tell the practice the submission passed all checks.")
 
-    return {"ticket": ticket, "finding": finding, "action": action, "takeaway": takeaway,
+    return {"ticket": ticket, "points": points, "action": action, "takeaway": takeaway,
             "next_steps": next_steps, "issues": issues}

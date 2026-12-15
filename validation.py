@@ -43,12 +43,12 @@ RULES = {
 
 # rule_id: what to ask the practice to do about it (used to build "next steps")
 RULE_ACTIONS = {
-    "V1": "Ask the practice which copy is correct (or to add the missing ID) and resend.",
-    "V2": "Ask the practice to add the missing date of service and resend.",
-    "V3": "Ask the practice to check the start and end times; they may be swapped.",
-    "V4": "Ask the practice to correct the ASA class to a value from 1 to 6.",
-    "V5": "Ask the practice to check their export for the procedure code field and resend.",
-    "V6": "Ask the practice to complete the checklist response (Y or N).",
+    "V1": "Confirm which copy is correct (or add the missing ID) and resend.",
+    "V2": "Add the missing date of service and resend.",
+    "V3": "Check the start and end times (likely swapped).",
+    "V4": "Correct the ASA class to a value from 1 to 6.",
+    "V5": "Fix the procedure code in the export and resend.",
+    "V6": "Complete the checklist response (Y or N).",
 }
 
 # rule_id: which field(s) the rule checks (used to highlight the problem in a record)
