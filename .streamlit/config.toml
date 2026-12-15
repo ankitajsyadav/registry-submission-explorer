@@ -1,0 +1,18 @@
+# Colors and settings for the dashboard (Streamlit reads this automatically).
+
+[theme]
+base = "light"
+primaryColor = "#6d5dfc"            # purple buttons / highlights
+backgroundColor = "#f4f6fb"         # light grey page background
+secondaryBackgroundColor = "#eef1f8"
+textColor = "#101828"
+font = "sans-serif"
+baseRadius = "10px"
+
+[theme.sidebar]
+backgroundColor = "#0f1b3d"         # dark navy sidebar
+secondaryBackgroundColor = "#1b2a55"
+textColor = "#e6e9f5"
+
+[server]
+maxUploadSize = 5                   # MB, uploads larger than this are refused

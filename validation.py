@@ -41,6 +41,16 @@ RULES = {
            "The checklist question must be answered Y or N."),
 }
 
+# rule_id: what to ask the practice to do about it (used to build "next steps")
+RULE_ACTIONS = {
+    "V1": "Ask the practice which copy is correct (or to add the missing ID) and resend.",
+    "V2": "Ask the practice to add the missing date of service and resend.",
+    "V3": "Ask the practice to check the start and end times; they may be swapped.",
+    "V4": "Ask the practice to correct the ASA class to a value from 1 to 6.",
+    "V5": "Ask the practice to check their export for the procedure code field and resend.",
+    "V6": "Ask the practice to complete the checklist response (Y or N).",
+}
+
 # Demo measure (fictional): % of SURGICAL procedures with the safety checklist completed.
 MEASURE_NAME = "Demo Measure: Safety checklist completed (surgical procedures)"
 ELIGIBLE_PROCEDURE_CODES = {"00790", "00840", "01400", "01214", "00160", "00400", "00142"}

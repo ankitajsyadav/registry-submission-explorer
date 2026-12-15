@@ -99,3 +99,7 @@ def test_missing_columns_are_reported():
 
 def test_generator_and_measure_agree_on_eligible_procedures():
     assert generate_data.ELIGIBLE_PROCEDURES == V.ELIGIBLE_PROCEDURE_CODES
+
+
+def test_every_rule_has_an_action():
+    assert set(V.RULE_ACTIONS) == set(V.RULES)
