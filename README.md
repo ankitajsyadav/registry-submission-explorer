@@ -5,6 +5,8 @@
 
 A Streamlit dashboard that answers one common registry support question:
 
+## Streamlit URL: https://registry-submission-explorer.streamlit.app/
+
 > "We submitted our data, but our measure is missing (or lower than expected). Why?"
 
 ## Pages
