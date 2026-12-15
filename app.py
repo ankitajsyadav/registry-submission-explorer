@@ -377,10 +377,126 @@ def page_overview() -> None:
             st.caption(f"Showing {len(sample)} of {len(f)} findings. See **Investigate Records** for all of them.")
 
 
-# --------------------------------------------------------------------------- pages 2 and 3 (next steps)
+# --------------------------------------------------------------------------- page 2
+def simple_tiles(tiles: list[tuple[str, str, str, str, str]]) -> None:
+    """A row of small number tiles: (value, label, text color, background, border)."""
+    html = f"<div class='kpi-grid' style='grid-template-columns:repeat({len(tiles)}, 1fr)'>"
+    for value, label, color, bg, border in tiles:
+        html += (f"<div class='kpi' style='background:{bg};border-color:{border};padding:14px 20px'><div>"
+                 f"<div class='kpi-value' style='color:{color}'>{value}</div>"
+                 f"<div class='kpi-label'>{label}</div></div></div>")
+    st.markdown(html + "</div>", unsafe_allow_html=True)
+
+
+def csv_safe(table: pd.DataFrame) -> bytes:
+    """CSV for download. Cells starting with = + - @ are prefixed with ' so spreadsheets
+    don't treat uploaded text as a formula."""
+    safe = table.astype(str).apply(lambda col: col.where(~col.str.match(r"^[=+\-@]"), "'" + col))
+    return safe.to_csv(index=False).encode("utf-8")
+
+
+def record_detail(practice_id: str, case_id: str, res: dict) -> None:
+    """Every field of one record, problem fields highlighted, plus each problem explained."""
+    cases, findings = res["cases"], res["findings"]
+    rows = cases[(cases["practice_id"] == practice_id) & (cases["case_id"] == case_id)]
+    f = findings[findings["row_id"].isin(rows.index)]
+    status, reason = rows.iloc[0]["measure_status"], rows.iloc[0]["status_reason"]
+    bad_fields = {field for rule in f["rule_id"] for field in V.RULE_FIELDS[rule]}
+
+    st.markdown(f"<div class='card-title'>Record {escape(case_id)} · {escape(practice_label(practice_id))}</div>",
+                unsafe_allow_html=True)
+    pill = PILL_STYLES.get(status, "")
+    st.markdown(f"Measure status: <span style='{pill};padding:3px 10px;border-radius:999px;font-weight:600'>"
+                f"{escape(status)}</span> &nbsp;{escape(reason)}", unsafe_allow_html=True)
+    if len(rows) > 1:
+        st.warning(f"{len(rows)} records share case ID {case_id}. All copies are shown and all are excluded "
+                   "until the practice confirms which one is correct.", icon="⚠️")
+
+    left, right = st.columns([1.1, 1], gap="large")
+    with left:
+        st.markdown("**Submitted values** (problem fields highlighted)")
+        table = pd.DataFrame({"Field": V.REQUIRED_COLUMNS})
+        for n, (_, row) in enumerate(rows.iterrows(), 1):
+            label = "Value" if len(rows) == 1 else f"Copy {n}"
+            table[label] = [row[c] if row[c] != "" else "(blank)" for c in V.REQUIRED_COLUMNS]
+        highlight = lambda r: ["background-color:#fde8e8;color:#a61b1b;font-weight:600"
+                               if r["Field"] in bad_fields else ""] * len(r)
+        st.dataframe(table.style.apply(highlight, axis=1), hide_index=True, width="stretch",
+                     height=35 * len(table) + 38)
+    with right:
+        st.markdown(f"**Problems found ({f['rule_id'].nunique()})**")
+        if f.empty:
+            st.success("No problems found in this record.", icon="✅")
+        for rule_id, group in f.groupby("rule_id", sort=True):
+            issue, severity, explanation = V.RULES[rule_id]
+            color = "#c4302b" if severity == V.BLOCKING else "#b77900"
+            with st.container(border=True):
+                st.markdown(f"<span style='color:{color};font-weight:700'>{severity.upper()}</span> · "
+                            f"<b>{escape(issue)}</b><br><span style='color:#475467'>"
+                            f"{escape(group.iloc[0]['details'])}</span>", unsafe_allow_html=True)
+                st.markdown(f"**Why it matters:** {escape(explanation)}  \n"
+                            f"**Suggested fix:** {escape(V.RULE_ACTIONS[rule_id])}")
+
+
 def page_investigate() -> None:
-    require_validated()
-    st.info("Coming in the next step: filter and inspect individual records.", icon="🚧")
+    res = require_validated()
+    cases, findings = apply_filters(res)
+    if findings.empty:
+        st.success("No validation findings for this selection.", icon="✅")
+        return
+    f = findings.join(cases[["measure_status", "status_reason"]], on="row_id")
+
+    # Filter bar (an empty filter means "all")
+    with st.container(key="card_filters"):
+        c1, c2, c3, c4 = st.columns([2.2, 1.2, 1.6, 1.4])
+        issue_options = [V.RULES[r][0] for r in V.RULES if V.RULES[r][0] in set(f["issue"])]
+        issues = c1.multiselect("Issue", issue_options, placeholder="All issues")
+        severities = c2.multiselect("Severity", [s for s in [V.BLOCKING, V.WARNING] if s in set(f["severity"])],
+                                    placeholder="All")
+        statuses = c3.multiselect("Measure status", [s for s in V.STATUS_ORDER if s in set(f["measure_status"])],
+                                  placeholder="All statuses")
+        search = c4.text_input("Search case ID", placeholder="e.g. A-10024").strip()
+    if issues:
+        f = f[f["issue"].isin(issues)]
+    if severities:
+        f = f[f["severity"].isin(severities)]
+    if statuses:
+        f = f[f["measure_status"].isin(statuses)]
+    if search:
+        f = f[f["case_id"].str.contains(search, case=False, regex=False)]
+
+    left_out = f.loc[f["measure_status"].isin([V.MISSING_DATA, V.EXCLUDED]), "row_id"].nunique()
+    st.write("")
+    simple_tiles([
+        (f"{len(f):,}", "Findings shown", "#3b5bdb", "#eef4ff", "#c7d7fe"),
+        (f"{f['row_id'].nunique():,}", "Records affected", "#b77900", "#fffaeb", "#fde4a6"),
+        (f"{left_out:,}", "Records left out of the measure", "#c4302b", "#fef3f2", "#fcc9c5"),
+    ])
+    st.write("")
+    if f.empty:
+        st.info("No findings match these filters.")
+        return
+
+    # Findings table
+    with st.container(key="card_table"):
+        head, button = st.columns([4, 1], vertical_alignment="center")
+        head.markdown("<div class='card-title'>Findings</div>", unsafe_allow_html=True)
+        head.caption("Click a row to open the record below.")
+        table = f.rename(columns={"case_id": "Case ID", "practice_id": "Practice", "issue": "Issue",
+                                  "severity": "Severity", "details": "Details", "measure_status": "Measure Status"})[
+            ["Case ID", "Practice", "Issue", "Severity", "Details", "Measure Status"]].reset_index(drop=True)
+        export = table.assign(**{"Suggested fix": f["rule_id"].map(V.RULE_ACTIONS).values})
+        button.download_button("Download CSV", csv_safe(export), file_name="affected_records.csv",
+                               mime="text/csv", icon=":material/download:", width="stretch")
+        picked = st.dataframe(style_status(table), hide_index=True, width="stretch", height=380,
+                              on_select="rerun", selection_mode="single-row", key="findings_table")
+
+    # Record detail: the clicked row, or the first one
+    selected = picked.selection.rows if picked and picked.selection else []
+    first = f.iloc[selected[0]] if selected and selected[0] < len(f) else f.iloc[0]
+    st.write("")
+    with st.container(key="card_detail"):
+        record_detail(first["practice_id"], first["case_id"], res)
 
 
 def page_measure() -> None:

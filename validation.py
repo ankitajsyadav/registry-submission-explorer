@@ -51,6 +51,16 @@ RULE_ACTIONS = {
     "V6": "Ask the practice to complete the checklist response (Y or N).",
 }
 
+# rule_id: which field(s) the rule checks (used to highlight the problem in a record)
+RULE_FIELDS = {
+    "V1": ["case_id"],
+    "V2": ["date_of_service"],
+    "V3": ["anesthesia_start", "anesthesia_end"],
+    "V4": ["asa_class"],
+    "V5": ["procedure_code", "procedure_description"],
+    "V6": ["measure_response"],
+}
+
 # Demo measure (fictional): % of SURGICAL procedures with the safety checklist completed.
 MEASURE_NAME = "Demo Measure: Safety checklist completed (surgical procedures)"
 ELIGIBLE_PROCEDURE_CODES = {"00790", "00840", "01400", "01214", "00160", "00400", "00142"}

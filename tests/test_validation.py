@@ -101,5 +101,7 @@ def test_generator_and_measure_agree_on_eligible_procedures():
     assert generate_data.ELIGIBLE_PROCEDURES == V.ELIGIBLE_PROCEDURE_CODES
 
 
-def test_every_rule_has_an_action():
+def test_every_rule_has_an_action_and_fields():
     assert set(V.RULE_ACTIONS) == set(V.RULES)
+    assert set(V.RULE_FIELDS) == set(V.RULES)
+    assert all(field in V.REQUIRED_COLUMNS for fields in V.RULE_FIELDS.values() for field in fields)
